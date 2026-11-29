@@ -1,0 +1,150 @@
+name: Android Debug APK Build
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android-apk:
+    name: Build SaharNoor Debug APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Detect project layout & prepare Android project
+        id: project
+        shell: bash
+        run: |
+          if [ -f "settings.gradle.kts" ] || [ -f "settings.gradle" ] || [ -f "build.gradle.kts" ] || [ -f "build.gradle" ]; then
+            echo "gradle_dir=." >> "$GITHUB_OUTPUT"
+          elif [ -f "package.json" ] && [ ! -d "android" ]; then
+            echo "No android/ directory found; initializing Android project..."
+            npm ci || npm install
+            npm run build || true
+            if npx --no-install cap --version >/dev/null 2>&1; then
+              npx cap add android
+              npx cap sync android
+            elif npx --no-install cordova --version >/dev/null 2>&1; then
+              npx cordova platform add android
+              npx cordova prepare android
+            else
+              echo "::error::Neither Capacitor nor Cordova CLI was found to initialize android/."
+              exit 1
+            fi
+            echo "gradle_dir=android" >> "$GITHUB_OUTPUT"
+          elif [ -d "android" ]; then
+            if [ -f "package.json" ] && npx --no-install cap --version >/dev/null 2>&1; then
+              npm ci || npm install
+              npm run build || true
+              npx cap sync android
+            fi
+            echo "gradle_dir=android" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Could not locate an Android Gradle project or Capacitor/Cordova configuration."
+            exit 1
+          fi
+
+      - name: Ensure Gradle wrapper and debug keystore
+        working-directory: ${{ steps.project.outputs.gradle_dir }}
+        shell: bash
+        run: |
+          if [ ! -f "gradlew" ] || [ ! -f "gradle/wrapper/gradle-wrapper.jar" ]; then
+            echo "Gradle wrapper incomplete or missing; generating wrapper..."
+            if command -v gradle >/dev/null 2>&1; then
+              gradle wrapper
+            else
+              echo "::error::gradlew/gradle-wrapper.jar missing and system gradle unavailable."
+              exit 1
+            fi
+          fi
+          chmod +x gradlew
+
+          if [ -n "${ANDROID_HOME:-}" ] && command -v sdkmanager >/dev/null 2>&1; then
+            yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          fi
+
+          # Ensure debug.keystore exists for debugConfig signing (excluded via .gitignore)
+          if [ ! -f "debug.keystore" ]; then
+            if [ -f "debug.keystore.base64" ]; then
+              base64 -d debug.keystore.base64 > debug.keystore
+            else
+              keytool -genkeypair -v \
+                -keystore debug.keystore \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          fi
+
+      - name: Set up Gradle with caching
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-home-cache-cleanup: true
+
+      - name: Build Debug APK
+        working-directory: ${{ steps.project.outputs.gradle_dir }}
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Locate built APK
+        id: apk
+        working-directory: ${{ steps.project.outputs.gradle_dir }}
+        shell: bash
+        run: |
+          APK_FILE=$(find . -path "*/build/outputs/apk/debug/*.apk" -type f | head -n 1)
+          if [ -z "$APK_FILE" ]; then
+            echo "::error::No debug APK file was generated."
+            exit 1
+          fi
+          echo "Found APK: $APK_FILE"
+          echo "apk_path=${{ steps.project.outputs.gradle_dir }}/${APK_FILE#./}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Debug APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SaharNoor-Debug-APK
+          path: ${{ steps.apk.outputs.apk_path }}
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Publish Pre-Release APK on main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          TAG="latest-debug"
+          SHORT_SHA="${GITHUB_SHA::7}"
+          TITLE="SaharNoor Debug APK (${SHORT_SHA})"
+          NOTES="Automated debug APK build from commit \`${GITHUB_SHA}\` on \`main\`."
+          STAGE_DIR="$(mktemp -d)"
+          cp "${{ steps.apk.outputs.apk_path }}" "${STAGE_DIR}/SaharNoor-debug.apk"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --prerelease
+            gh release upload "$TAG" "${STAGE_DIR}/SaharNoor-debug.apk" --clobber
+          else
+            gh release create "$TAG" "${STAGE_DIR}/SaharNoor-debug.apk" \
+              --title "$TITLE" \
+              --notes "$NOTES" \
+              --prerelease
+          fi
