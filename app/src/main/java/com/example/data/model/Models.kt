@@ -1,8 +1,26 @@
+/*
+ * SaharNoor v2.0 — "Har Sahar, Ek Noor"
+ * Creator & Developer: Hanan
+ * © 2026 Hanan Talib. All rights reserved.
+ */
 package com.example.data.model
 
-enum class AppLang { EN, UR }
+enum class AppLang(val label: String, val isRtl: Boolean) {
+    EN("English", false),
+    UR("اردو", true),
+    ROMAN_UR("Roman Urdu", false),
+    AR("العربية", true)
+}
 
-enum class ThemeMode { NIGHT_NOOR, SAHAR_LIGHT, AUTO }
+enum class ThemeMode { NIGHT_NOOR, SAHAR_LIGHT, AUTO, OLED_BLACK, SEPIA }
+
+enum class TasbihSkin(val en: String, val ur: String) {
+    RING("Luminous Ring", "نورانی دائرہ"),
+    BEADS("Prayer Beads", "تسبیح کے دانے"),
+    LANTERN("Lantern Glow", "فانوسِ نور"),
+    BLOOMING_STAR("Blooming Star", "کھلتا ستارہ"),
+    DIGITAL("Classic Digital", "کلاسک ڈیجیٹل")
+}
 
 enum class PrayerName { FAJR, SUNRISE, DHUHR, ASR, MAGHRIB, ISHA }
 
@@ -81,6 +99,8 @@ data class HijriDateInfo(
 )
 
 data class UserPreferences(
+    val prefsVersion: Int = 2,
+    val hasSeenIntro: Boolean = false,
     val onboardingDone: Boolean = false,
     val userName: String = "",
     val language: AppLang = AppLang.EN,
@@ -115,6 +135,11 @@ data class UserPreferences(
     val tasbihAutoNextRound: Boolean = true,
     val tasbihLeftHanded: Boolean = false,
     val tasbihBeadsSkin: Boolean = false,
+    val tasbihSkin: TasbihSkin = TasbihSkin.RING,
+    val tasbihRhythmBpm: Int = 0,
+    val isalESawabName: String = "",
+    val activeChallengeId: String = "",
+    val challengeDaysCsv: String = "",
     val keepScreenAwake: Boolean = false,
     val tasbihDailyGoal: Int = 100,
     val activeZikrId: String = "subhanallah",
@@ -127,7 +152,23 @@ data class UserPreferences(
     val quranReciterId: String = "ar.alafasy",
     val quranReaderTheme: Int = 0, // 0=Auto/Theme, 1=Day, 2=Night, 3=Sepia
     val khatamDaysTarget: Int = 30,
-    val khatamPagesRead: Int = 0
+    val khatamPagesRead: Int = 0,
+    // v2.0 Preferences
+    val easyMode: Boolean = false,
+    val reduceMotion: Boolean = false,
+    val cardWatermarkEnabled: Boolean = true,
+    val aiEnabled: Boolean = false,
+    val aiConsentAsked: Boolean = false,
+    val previewRamadan: Boolean = false,
+    val hiddenHomeWidgetsCsv: String = "",
+    val homeWidgetOrderCsv: String = "next_prayer,right_now,noor_garden,daily_amal,moon_phase,continue_reading,mini_tasbih,daily_ayah,ibadah_streak",
+    val completedAmalIdsCsv: String = "",
+    val dailyAmalDateKey: String = "",
+    val journalPinHash: String = "",
+    val zakatHijriMonth: Int = 9,
+    val zakatHijriDay: Int = 1,
+    val quizStreak: Int = 0,
+    val lastQuizDateKey: String = ""
 )
 
 data class ZikrPreset(
@@ -262,7 +303,8 @@ data class ChatMessage(
     val isUser: Boolean,
     val text: String,
     val isStreaming: Boolean = false,
-    val isError: Boolean = false
+    val isError: Boolean = false,
+    val feedback: Int = 0 // 0=none, 1=up, -1=down
 )
 
 data class DailyInspirations(
@@ -272,4 +314,68 @@ data class DailyInspirations(
     val ayahRef: String,
     val hadith: HadithItem,
     val dua: DuaItem
+)
+
+data class DailyAmalItem(
+    val id: String,
+    val titleEn: String,
+    val titleUr: String,
+    val reference: String
+)
+
+data class SeerahEvent(
+    val yearLabel: String,
+    val hijriOrEra: String,
+    val titleEn: String,
+    val titleUr: String,
+    val summaryEn: String,
+    val summaryUr: String
+)
+
+data class QaidaLesson(
+    val id: String,
+    val number: Int,
+    val titleEn: String,
+    val titleUr: String,
+    val subtitleEn: String,
+    val items: List<Pair<String, String>> // Arabic symbol to pronunciation
+)
+
+data class SakinahMood(
+    val id: String,
+    val titleEn: String,
+    val titleUr: String,
+    val arabicDhikr: String,
+    val translit: String,
+    val duaId: String,
+    val ayahRef: String,
+    val ayahArabic: String,
+    val ayahEn: String,
+    val ayahUr: String
+)
+
+data class SunnahPrayerGuide(
+    val id: String,
+    val titleEn: String,
+    val titleUr: String,
+    val rakats: String,
+    val timingEn: String,
+    val timingUr: String,
+    val reference: String
+)
+
+data class WirdStep(
+    val zikrId: String,
+    val title: String,
+    val arabic: String,
+    val target: Int
+)
+
+data class SearchHit(
+    val id: String,
+    val category: String,
+    val title: String,
+    val subtitle: String,
+    val arabic: String = "",
+    val route: String
 )

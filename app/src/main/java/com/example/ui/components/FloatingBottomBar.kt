@@ -1,3 +1,8 @@
+/*
+ * SaharNoor v2.0 — "Har Sahar, Ek Noor"
+ * Creator & Developer: Hanan
+ * © 2026 Hanan Talib. All rights reserved.
+ */
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
@@ -93,6 +98,18 @@ object Routes {
     const val BABY_NAMES = "baby_names"
     const val SETTINGS = "settings"
 
+    // v2.0 Routes
+    const val ABOUT = "about"
+    const val PERMISSIONS = "permissions"
+    const val CARD_STUDIO = "card_studio"
+    const val HAJJ_UMRAH = "hajj_umrah"
+    const val SEERAH = "seerah"
+    const val QAIDA = "qaida"
+    const val SADAQAH = "sadaqah"
+    const val JOURNAL = "journal"
+    const val SAKINAH = "sakinah"
+    const val DAILY_QUIZ = "daily_quiz"
+
     fun surahReader(num: Int) = "surah_reader/$num"
 }
 
@@ -109,6 +126,8 @@ fun SaharFloatingBottomBar(
     currentRoute: String?,
     lang: AppLang,
     audioState: AudioPlaybackState,
+    easyMode: Boolean = false,
+    applyNavigationBarsPadding: Boolean = true,
     onNavigate: (String) -> Unit,
     onOpenPlayingSurah: (Int) -> Unit
 ) {
@@ -121,10 +140,20 @@ fun SaharFloatingBottomBar(
         NavTabItem(Routes.MORE, S.navMore(lang), Icons.Filled.GridView, Icons.Outlined.GridView, "tab_more")
     )
 
+    val barHeight = if (easyMode) 76.dp else 66.dp
+    val iconSize = if (easyMode) 26.dp else 22.dp
+    val labelSize = if (easyMode) 13.sp else 11.sp
+
+    val navPaddingModifier = if (applyNavigationBarsPadding) {
+        Modifier.navigationBarsPadding()
+    } else {
+        Modifier
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .navigationBarsPadding()
+            .then(navPaddingModifier)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -222,7 +251,7 @@ fun SaharFloatingBottomBar(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(66.dp),
+                    .height(barHeight),
                 shape = RoundedCornerShape(32.dp),
                 color = if (sahar.isDark) Color(0xE6101C36) else Color(0xF5FFFFFF),
                 border = BorderStroke(1.dp, sahar.glassBorder),
@@ -238,7 +267,6 @@ fun SaharFloatingBottomBar(
                     tabs.forEach { tab ->
                         val selected = currentRoute == tab.route
                         if (tab.route == Routes.TASBIH) {
-                            // Placeholder space for raised center orb
                             Spacer(modifier = Modifier.width(68.dp))
                         } else {
                             val tint by animateColorAsState(
@@ -246,14 +274,14 @@ fun SaharFloatingBottomBar(
                                 label = "tabTint"
                             )
                             val scale by animateFloatAsState(
-                                targetValue = if (selected) 1.05f else 1.0f,
+                                targetValue = if (selected && !sahar.reduceMotion) 1.05f else 1.0f,
                                 animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                                 label = "tabScale"
                             )
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(54.dp)
+                                    .height(if (easyMode) 64.dp else 54.dp)
                                     .clip(RoundedCornerShape(22.dp))
                                     .background(
                                         if (selected) sahar.goldAccent.copy(alpha = 0.14f)
@@ -269,11 +297,11 @@ fun SaharFloatingBottomBar(
                                     imageVector = if (selected) tab.filledIcon else tab.outlinedIcon,
                                     contentDescription = tab.label,
                                     tint = tint,
-                                    modifier = Modifier.size(22.dp)
+                                    modifier = Modifier.size(iconSize)
                                 )
                                 Text(
                                     text = tab.label,
-                                    fontSize = 11.sp,
+                                    fontSize = labelSize,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     color = tint,
                                     maxLines = 1
@@ -287,7 +315,7 @@ fun SaharFloatingBottomBar(
             // Raised Luminous Tasbih Center Button
             val tasbihSelected = currentRoute == Routes.TASBIH
             val orbScale by animateFloatAsState(
-                targetValue = if (tasbihSelected) 1.08f else 1.0f,
+                targetValue = if (tasbihSelected && !sahar.reduceMotion) 1.08f else 1.0f,
                 animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
                 label = "tasbihOrb"
             )
@@ -301,7 +329,7 @@ fun SaharFloatingBottomBar(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(60.dp)
+                        .size(if (easyMode) 66.dp else 60.dp)
                         .shadow(14.dp, CircleShape, ambientColor = Gold, spotColor = EmeraldGlow)
                         .clip(CircleShape)
                         .background(
@@ -320,13 +348,13 @@ fun SaharFloatingBottomBar(
                         imageVector = Icons.Filled.TouchApp,
                         contentDescription = S.navTasbih(lang),
                         tint = if (tasbihSelected) Midnight else SoftGold,
-                        modifier = Modifier.size(26.dp)
+                        modifier = Modifier.size(if (easyMode) 30.dp else 26.dp)
                     )
                 }
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = S.navTasbih(lang),
-                    fontSize = 11.sp,
+                    fontSize = labelSize,
                     fontWeight = if (tasbihSelected) FontWeight.Bold else FontWeight.SemiBold,
                     color = if (tasbihSelected) sahar.goldAccent else sahar.subtleText
                 )

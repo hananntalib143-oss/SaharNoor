@@ -66,7 +66,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Security
 import androidx.core.content.FileProvider
+import com.example.data.Brand
 import com.example.data.model.AdhanTone
 import com.example.data.model.AppLang
 import com.example.data.model.AsrSchool
@@ -78,6 +81,7 @@ import com.example.data.remote.CitySearchResult
 import com.example.i18n.S
 import com.example.ui.components.CityPickerBottomSheet
 import com.example.ui.components.GlassCard
+import com.example.ui.components.Routes
 import com.example.ui.components.SubScreenHeader
 import com.example.ui.theme.CormorantGaramondFontFamily
 import com.example.ui.theme.DeepEmerald
@@ -103,7 +107,9 @@ fun SettingsScreen(
     onExportJson: suspend () -> String,
     onImportJson: (String, (Boolean) -> Unit) -> Unit,
     onClearAllData: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onNavigate: (String) -> Unit = {},
+    onClearAiHistory: () -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
@@ -183,22 +189,23 @@ fun SettingsScreen(
                                 }
                             }
 
-                            Text(S.t("Language (Instant RTL)", "زبان منتخب کریں", lang), style = MaterialTheme.typography.labelLarge)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(
-                                    selected = prefs.language == AppLang.EN,
-                                    onClick = { onUpdatePrefs { it.copy(language = AppLang.EN) } },
-                                    label = { Text("English") },
-                                    modifier = Modifier.testTag("settings_lang_en"),
-                                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = DeepEmerald, selectedLabelColor = Ivory)
+                            Text(S.t("Language (Instant RTL for UR/AR)", "زبان منتخب کریں", lang), style = MaterialTheme.typography.labelLarge)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                val langs = listOf(
+                                    AppLang.EN to "English",
+                                    AppLang.UR to "اردو (RTL)",
+                                    AppLang.ROMAN_UR to "Roman Urdu",
+                                    AppLang.AR to "العربية (RTL)"
                                 )
-                                FilterChip(
-                                    selected = prefs.language == AppLang.UR,
-                                    onClick = { onUpdatePrefs { it.copy(language = AppLang.UR) } },
-                                    label = { Text("اردو (RTL)") },
-                                    modifier = Modifier.testTag("settings_lang_ur"),
-                                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = DeepEmerald, selectedLabelColor = Ivory)
-                                )
+                                items(langs) { (lOpt, label) ->
+                                    FilterChip(
+                                        selected = prefs.language == lOpt,
+                                        onClick = { onUpdatePrefs { it.copy(language = lOpt) } },
+                                        label = { Text(label) },
+                                        modifier = Modifier.testTag("settings_lang_${lOpt.name.lowercase()}"),
+                                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = DeepEmerald, selectedLabelColor = Ivory)
+                                    )
+                                }
                             }
 
                             Text(S.t("Theme", "تھیم", lang), style = MaterialTheme.typography.labelLarge)
@@ -206,7 +213,9 @@ fun SettingsScreen(
                                 val themes = listOf(
                                     ThemeMode.NIGHT_NOOR to S.t("Night Noor", "نائٹ نور", lang),
                                     ThemeMode.SAHAR_LIGHT to S.t("Sahar Light", "سحر لائٹ", lang),
-                                    ThemeMode.AUTO to S.t("Auto", "آٹو", lang)
+                                    ThemeMode.AUTO to S.t("Auto", "آٹو", lang),
+                                    ThemeMode.OLED_BLACK to S.t("OLED Black", "خالص سیاہ", lang),
+                                    ThemeMode.SEPIA to S.t("Sepia Parchment", "سیپیا", lang)
                                 )
                                 items(themes) { (mode, label) ->
                                     FilterChip(
@@ -339,7 +348,12 @@ fun SettingsScreen(
                 item {
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(S.t("Display & Tactile Preferences", "نمائش اور سہولیات", lang), style = MaterialTheme.typography.titleMedium, color = sahar.goldAccent)
+                            Text(S.t("Display, Accessibility & v2.0 Modes", "نمائش، رسائی اور جدید سہولیات", lang), style = MaterialTheme.typography.titleMedium, color = sahar.goldAccent)
+                            SettingSwitchRow(S.t("Easy Mode (Larger text & targets)", "آسان موڈ (بڑے حروف)", lang), prefs.easyMode) { v -> onUpdatePrefs { it.copy(easyMode = v) } }
+                            SettingSwitchRow(S.t("Reduce Motion & Animations", "کم اینیمیشن", lang), prefs.reduceMotion) { v -> onUpdatePrefs { it.copy(reduceMotion = v) } }
+                            SettingSwitchRow(S.t("Card Creator Watermark", "شیئر کارڈ پر واٹر مارک", lang), prefs.cardWatermarkEnabled) { v -> onUpdatePrefs { it.copy(cardWatermarkEnabled = v) } }
+                            SettingSwitchRow(S.t("Preview Ramadan Mode", "رمضان موڈ دیکھیں", lang), prefs.previewRamadan) { v -> onUpdatePrefs { it.copy(previewRamadan = v) } }
+                            SettingSwitchRow(S.t("Enable SaharNoor AI", "سحر نور اے آئی فعال کریں", lang), prefs.aiEnabled) { v -> onUpdatePrefs { it.copy(aiEnabled = v, aiConsentAsked = true) } }
                             SettingSwitchRow(S.t("24-Hour Clock", "۲۴ گھنٹے کا وقت", lang), prefs.use24Hour) { v -> onUpdatePrefs { it.copy(use24Hour = v) } }
                             SettingSwitchRow(S.t("Distance in Kilometers", "فاصلہ کلومیٹر میں", lang), prefs.useKm) { v -> onUpdatePrefs { it.copy(useKm = v) } }
                             SettingSwitchRow(S.t("Show Makruh Windows", "مکروہ اوقات دکھائیں", lang), prefs.showMakruh) { v -> onUpdatePrefs { it.copy(showMakruh = v) } }
@@ -423,6 +437,35 @@ fun SettingsScreen(
                                 Text(S.t("Share SaharNoor", "سحر نور شیئر کریں", lang))
                             }
 
+                            OutlinedButton(
+                                onClick = {
+                                    onClearAiHistory()
+                                    Toast.makeText(context, S.t("AI history cleared", "اے آئی تاریخ صاف ہو گئی", lang), Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.fillMaxWidth().height(46.dp)
+                            ) {
+                                Text(S.t("Clear SaharNoor AI Chat History", "اے آئی چیٹ صاف کریں", lang))
+                            }
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedButton(
+                                    onClick = { onNavigate(Routes.PERMISSIONS) },
+                                    modifier = Modifier.weight(1f).height(46.dp)
+                                ) {
+                                    Icon(Icons.Default.Security, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(S.t("Permissions", "اجازتیں", lang), fontSize = 13.sp)
+                                }
+                                OutlinedButton(
+                                    onClick = { onNavigate(Routes.ABOUT) },
+                                    modifier = Modifier.weight(1f).height(46.dp)
+                                ) {
+                                    Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(S.t("About v2.0", "تعارف v2.0", lang), fontSize = 13.sp)
+                                }
+                            }
+
                             Button(
                                 onClick = { showClearDialog = true },
                                 colors = ButtonDefaults.buttonColors(
@@ -436,12 +479,24 @@ fun SettingsScreen(
                                 Text(S.t("Clear All Device Data", "تمام ڈیٹا صاف کریں", lang))
                             }
 
+                            HorizontalDivider(color = sahar.glassBorder)
+
                             Text(
-                                text = "SaharNoor v1.0 • Har Sahar, Ek Noor",
+                                text = "${Brand.APP_NAME} v${Brand.VERSION} • ${Brand.TAGLINE_EN}",
                                 fontFamily = CormorantGaramondFontFamily,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 16.sp,
                                 color = sahar.goldAccent
+                            )
+                            Text(
+                                text = Brand.creatorLine(lang),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = Brand.copyrightLine(lang),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = sahar.subtleText
                             )
                         }
                     }

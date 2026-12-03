@@ -1,3 +1,8 @@
+/*
+ * SaharNoor v2.0 — "Har Sahar, Ek Noor"
+ * Creator & Developer: Hanan
+ * © 2026 Hanan Talib. All rights reserved.
+ */
 package com.example.data.local
 
 import android.content.Context
@@ -17,6 +22,7 @@ import com.example.data.model.CalcMethod
 import com.example.data.model.HighLatRule
 import com.example.data.model.PrayerAlertMode
 import com.example.data.model.PrayerName
+import com.example.data.model.TasbihSkin
 import com.example.data.model.ThemeMode
 import com.example.data.model.UserPreferences
 import kotlinx.coroutines.flow.Flow
@@ -27,6 +33,8 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 
 class PrefsDataStore(private val context: Context) {
     private object Keys {
+        val PREFS_VERSION = intPreferencesKey("prefs_version")
+        val HAS_SEEN_INTRO = booleanPreferencesKey("has_seen_intro")
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
         val USER_NAME = stringPreferencesKey("user_name")
         val LANGUAGE = stringPreferencesKey("language")
@@ -55,6 +63,11 @@ class PrefsDataStore(private val context: Context) {
         val TASBIH_AUTO_ROUND = booleanPreferencesKey("tasbih_auto_round")
         val TASBIH_LEFT_HAND = booleanPreferencesKey("tasbih_left_hand")
         val TASBIH_BEADS = booleanPreferencesKey("tasbih_beads")
+        val TASBIH_SKIN = stringPreferencesKey("tasbih_skin")
+        val TASBIH_RHYTHM_BPM = intPreferencesKey("tasbih_rhythm_bpm")
+        val ISAL_E_SAWAB_NAME = stringPreferencesKey("isal_e_sawab_name")
+        val ACTIVE_CHALLENGE_ID = stringPreferencesKey("active_challenge_id")
+        val CHALLENGE_DAYS_CSV = stringPreferencesKey("challenge_days_csv")
         val KEEP_AWAKE = booleanPreferencesKey("keep_awake")
         val TASBIH_DAILY_GOAL = intPreferencesKey("tasbih_daily_goal")
         val ACTIVE_ZIKR_ID = stringPreferencesKey("active_zikr_id")
@@ -68,12 +81,61 @@ class PrefsDataStore(private val context: Context) {
         val QURAN_THEME = intPreferencesKey("quran_theme")
         val KHATAM_DAYS = intPreferencesKey("khatam_days")
         val KHATAM_PAGES = intPreferencesKey("khatam_pages")
+
+        // v2.0 Keys
+        val EASY_MODE = booleanPreferencesKey("easy_mode")
+        val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
+        val CARD_WATERMARK = booleanPreferencesKey("card_watermark")
+        val AI_ENABLED = booleanPreferencesKey("ai_enabled")
+        val AI_CONSENT_ASKED = booleanPreferencesKey("ai_consent_asked")
+        val PREVIEW_RAMADAN = booleanPreferencesKey("preview_ramadan")
+        val HIDDEN_HOME_WIDGETS = stringPreferencesKey("hidden_home_widgets")
+        val HOME_WIDGET_ORDER = stringPreferencesKey("home_widget_order")
+        val COMPLETED_AMAL_IDS = stringPreferencesKey("completed_amal_ids")
+        val DAILY_AMAL_DATE = stringPreferencesKey("daily_amal_date")
+        val JOURNAL_PIN_HASH = stringPreferencesKey("journal_pin_hash")
+        val ZAKAT_HIJRI_MONTH = intPreferencesKey("zakat_hijri_month")
+        val ZAKAT_HIJRI_DAY = intPreferencesKey("zakat_hijri_day")
+        val QUIZ_STREAK = intPreferencesKey("quiz_streak")
+        val LAST_QUIZ_DATE = stringPreferencesKey("last_quiz_date")
     }
 
-    val prefsFlow: Flow<UserPreferences> = context.dataStore.data.map { p ->
+    val prefsFlow: Flow<UserPreferences> = context.dataStore.data.map { mapFromPrefs(it) }
+
+    /**
+     * Explicit v1 -> v2 preference migration preserving all user data.
+     */
+    suspend fun ensureMigrated() {
+        context.dataStore.edit { p ->
+            val currentVer = p[Keys.PREFS_VERSION] ?: 1
+            if (currentVer < 2) {
+                // Migrate legacy tasbihBeadsSkin boolean -> TasbihSkin enum
+                val legacyBeads = p[Keys.TASBIH_BEADS] ?: false
+                if (p[Keys.TASBIH_SKIN] == null) {
+                    p[Keys.TASBIH_SKIN] = if (legacyBeads) TasbihSkin.BEADS.name else TasbihSkin.RING.name
+                }
+                // Preserve onboardingDone users as having seen v1
+                if (p[Keys.ONBOARDING_DONE] == true && p[Keys.HAS_SEEN_INTRO] == null) {
+                    p[Keys.HAS_SEEN_INTRO] = false // show celebratory v2.0 intro once!
+                }
+                p[Keys.PREFS_VERSION] = 2
+            }
+        }
+    }
+
+    private fun mapFromPrefs(p: Preferences): UserPreferences {
         val offsets = parseOffsets(p[Keys.OFFSETS_JSON])
         val alerts = parseAlerts(p[Keys.ALERTS_JSON])
-        UserPreferences(
+        val legacyBeads = p[Keys.TASBIH_BEADS] ?: false
+        val skin = runCatching {
+            TasbihSkin.valueOf(
+                p[Keys.TASBIH_SKIN] ?: if (legacyBeads) TasbihSkin.BEADS.name else TasbihSkin.RING.name
+            )
+        }.getOrDefault(TasbihSkin.RING)
+
+        return UserPreferences(
+            prefsVersion = p[Keys.PREFS_VERSION] ?: 2,
+            hasSeenIntro = p[Keys.HAS_SEEN_INTRO] ?: false,
             onboardingDone = p[Keys.ONBOARDING_DONE] ?: false,
             userName = p[Keys.USER_NAME] ?: "",
             language = runCatching { AppLang.valueOf(p[Keys.LANGUAGE] ?: "EN") }.getOrDefault(AppLang.EN),
@@ -101,7 +163,12 @@ class PrefsDataStore(private val context: Context) {
             tasbihTapAnywhere = p[Keys.TASBIH_TAP_ANY] ?: false,
             tasbihAutoNextRound = p[Keys.TASBIH_AUTO_ROUND] ?: true,
             tasbihLeftHanded = p[Keys.TASBIH_LEFT_HAND] ?: false,
-            tasbihBeadsSkin = p[Keys.TASBIH_BEADS] ?: false,
+            tasbihBeadsSkin = legacyBeads || skin == TasbihSkin.BEADS,
+            tasbihSkin = skin,
+            tasbihRhythmBpm = p[Keys.TASBIH_RHYTHM_BPM] ?: 0,
+            isalESawabName = p[Keys.ISAL_E_SAWAB_NAME] ?: "",
+            activeChallengeId = p[Keys.ACTIVE_CHALLENGE_ID] ?: "",
+            challengeDaysCsv = p[Keys.CHALLENGE_DAYS_CSV] ?: "",
             keepScreenAwake = p[Keys.KEEP_AWAKE] ?: false,
             tasbihDailyGoal = p[Keys.TASBIH_DAILY_GOAL] ?: 100,
             activeZikrId = p[Keys.ACTIVE_ZIKR_ID] ?: "subhanallah",
@@ -114,56 +181,32 @@ class PrefsDataStore(private val context: Context) {
             quranReciterId = p[Keys.QURAN_RECITER] ?: "ar.alafasy",
             quranReaderTheme = p[Keys.QURAN_THEME] ?: 0,
             khatamDaysTarget = p[Keys.KHATAM_DAYS] ?: 30,
-            khatamPagesRead = p[Keys.KHATAM_PAGES] ?: 0
+            khatamPagesRead = p[Keys.KHATAM_PAGES] ?: 0,
+            easyMode = p[Keys.EASY_MODE] ?: false,
+            reduceMotion = p[Keys.REDUCE_MOTION] ?: false,
+            cardWatermarkEnabled = p[Keys.CARD_WATERMARK] ?: true,
+            aiEnabled = p[Keys.AI_ENABLED] ?: false,
+            aiConsentAsked = p[Keys.AI_CONSENT_ASKED] ?: false,
+            previewRamadan = p[Keys.PREVIEW_RAMADAN] ?: false,
+            hiddenHomeWidgetsCsv = p[Keys.HIDDEN_HOME_WIDGETS] ?: "",
+            homeWidgetOrderCsv = p[Keys.HOME_WIDGET_ORDER]
+                ?: "next_prayer,right_now,noor_garden,daily_amal,moon_phase,continue_reading,mini_tasbih,daily_ayah,ibadah_streak",
+            completedAmalIdsCsv = p[Keys.COMPLETED_AMAL_IDS] ?: "",
+            dailyAmalDateKey = p[Keys.DAILY_AMAL_DATE] ?: "",
+            journalPinHash = p[Keys.JOURNAL_PIN_HASH] ?: "",
+            zakatHijriMonth = p[Keys.ZAKAT_HIJRI_MONTH] ?: 9,
+            zakatHijriDay = p[Keys.ZAKAT_HIJRI_DAY] ?: 1,
+            quizStreak = p[Keys.QUIZ_STREAK] ?: 0,
+            lastQuizDateKey = p[Keys.LAST_QUIZ_DATE] ?: ""
         )
     }
 
     suspend fun update(transform: (UserPreferences) -> UserPreferences) {
         context.dataStore.edit { p ->
-            val current = UserPreferences(
-                onboardingDone = p[Keys.ONBOARDING_DONE] ?: false,
-                userName = p[Keys.USER_NAME] ?: "",
-                language = runCatching { AppLang.valueOf(p[Keys.LANGUAGE] ?: "EN") }.getOrDefault(AppLang.EN),
-                themeMode = runCatching { ThemeMode.valueOf(p[Keys.THEME_MODE] ?: "NIGHT_NOOR") }.getOrDefault(ThemeMode.NIGHT_NOOR),
-                cityName = p[Keys.CITY_NAME] ?: "Karachi, Pakistan",
-                latitude = p[Keys.LATITUDE] ?: 24.8607,
-                longitude = p[Keys.LONGITUDE] ?: 67.0011,
-                timeZoneId = p[Keys.TIMEZONE_ID] ?: "Asia/Karachi",
-                calcMethod = CalcMethod.entries.find { it.id == (p[Keys.CALC_METHOD] ?: 1) } ?: CalcMethod.KARACHI,
-                asrSchool = AsrSchool.entries.find { it.code == (p[Keys.ASR_SCHOOL] ?: 1) } ?: AsrSchool.HANAFI,
-                highLatRule = HighLatRule.entries.find { it.code == (p[Keys.HIGH_LAT_RULE] ?: 3) } ?: HighLatRule.ANGLE_BASED,
-                hijriAdjustment = p[Keys.HIJRI_ADJ] ?: 0,
-                prayerOffsets = parseOffsets(p[Keys.OFFSETS_JSON]),
-                prayerAlerts = parseAlerts(p[Keys.ALERTS_JSON]),
-                adhanTone = AdhanTone.entries.find { it.id == (p[Keys.ADHAN_TONE] ?: "makkah") } ?: AdhanTone.MAKKAH,
-                adhanVolume = p[Keys.ADHAN_VOL] ?: 0.8f,
-                showMakruh = p[Keys.SHOW_MAKRUH] ?: true,
-                use24Hour = p[Keys.USE_24H] ?: false,
-                useKm = p[Keys.USE_KM] ?: true,
-                arabicFontScale = p[Keys.ARABIC_SCALE] ?: 1.0f,
-                urduFontScale = p[Keys.URDU_SCALE] ?: 1.0f,
-                englishFontScale = p[Keys.ENGLISH_SCALE] ?: 1.0f,
-                tasbihSound = p[Keys.TASBIH_SOUND] ?: true,
-                tasbihHaptics = p[Keys.TASBIH_HAPTICS] ?: true,
-                tasbihTapAnywhere = p[Keys.TASBIH_TAP_ANY] ?: false,
-                tasbihAutoNextRound = p[Keys.TASBIH_AUTO_ROUND] ?: true,
-                tasbihLeftHanded = p[Keys.TASBIH_LEFT_HAND] ?: false,
-                tasbihBeadsSkin = p[Keys.TASBIH_BEADS] ?: false,
-                keepScreenAwake = p[Keys.KEEP_AWAKE] ?: false,
-                tasbihDailyGoal = p[Keys.TASBIH_DAILY_GOAL] ?: 100,
-                activeZikrId = p[Keys.ACTIVE_ZIKR_ID] ?: "subhanallah",
-                lastReadSurah = p[Keys.LAST_SURAH] ?: 1,
-                lastReadAyah = p[Keys.LAST_AYAH] ?: 1,
-                quranShowUrdu = p[Keys.QURAN_URDU] ?: true,
-                quranShowEnglish = p[Keys.QURAN_ENG] ?: true,
-                quranShowTranslit = p[Keys.QURAN_TRANSLIT] ?: false,
-                quranUrduEdition = p[Keys.QURAN_URDU_ED] ?: "ur.jalandhry",
-                quranReciterId = p[Keys.QURAN_RECITER] ?: "ar.alafasy",
-                quranReaderTheme = p[Keys.QURAN_THEME] ?: 0,
-                khatamDaysTarget = p[Keys.KHATAM_DAYS] ?: 30,
-                khatamPagesRead = p[Keys.KHATAM_PAGES] ?: 0
-            )
+            val current = mapFromPrefs(p)
             val next = transform(current)
+            p[Keys.PREFS_VERSION] = 2
+            p[Keys.HAS_SEEN_INTRO] = next.hasSeenIntro
             p[Keys.ONBOARDING_DONE] = next.onboardingDone
             p[Keys.USER_NAME] = next.userName
             p[Keys.LANGUAGE] = next.language.name
@@ -191,7 +234,12 @@ class PrefsDataStore(private val context: Context) {
             p[Keys.TASBIH_TAP_ANY] = next.tasbihTapAnywhere
             p[Keys.TASBIH_AUTO_ROUND] = next.tasbihAutoNextRound
             p[Keys.TASBIH_LEFT_HAND] = next.tasbihLeftHanded
-            p[Keys.TASBIH_BEADS] = next.tasbihBeadsSkin
+            p[Keys.TASBIH_BEADS] = next.tasbihSkin == TasbihSkin.BEADS || next.tasbihBeadsSkin
+            p[Keys.TASBIH_SKIN] = next.tasbihSkin.name
+            p[Keys.TASBIH_RHYTHM_BPM] = next.tasbihRhythmBpm
+            p[Keys.ISAL_E_SAWAB_NAME] = next.isalESawabName
+            p[Keys.ACTIVE_CHALLENGE_ID] = next.activeChallengeId
+            p[Keys.CHALLENGE_DAYS_CSV] = next.challengeDaysCsv
             p[Keys.KEEP_AWAKE] = next.keepScreenAwake
             p[Keys.TASBIH_DAILY_GOAL] = next.tasbihDailyGoal
             p[Keys.ACTIVE_ZIKR_ID] = next.activeZikrId
@@ -205,6 +253,21 @@ class PrefsDataStore(private val context: Context) {
             p[Keys.QURAN_THEME] = next.quranReaderTheme
             p[Keys.KHATAM_DAYS] = next.khatamDaysTarget
             p[Keys.KHATAM_PAGES] = next.khatamPagesRead
+            p[Keys.EASY_MODE] = next.easyMode
+            p[Keys.REDUCE_MOTION] = next.reduceMotion
+            p[Keys.CARD_WATERMARK] = next.cardWatermarkEnabled
+            p[Keys.AI_ENABLED] = next.aiEnabled
+            p[Keys.AI_CONSENT_ASKED] = next.aiConsentAsked
+            p[Keys.PREVIEW_RAMADAN] = next.previewRamadan
+            p[Keys.HIDDEN_HOME_WIDGETS] = next.hiddenHomeWidgetsCsv
+            p[Keys.HOME_WIDGET_ORDER] = next.homeWidgetOrderCsv
+            p[Keys.COMPLETED_AMAL_IDS] = next.completedAmalIdsCsv
+            p[Keys.DAILY_AMAL_DATE] = next.dailyAmalDateKey
+            p[Keys.JOURNAL_PIN_HASH] = next.journalPinHash
+            p[Keys.ZAKAT_HIJRI_MONTH] = next.zakatHijriMonth
+            p[Keys.ZAKAT_HIJRI_DAY] = next.zakatHijriDay
+            p[Keys.QUIZ_STREAK] = next.quizStreak
+            p[Keys.LAST_QUIZ_DATE] = next.lastQuizDateKey
         }
     }
 

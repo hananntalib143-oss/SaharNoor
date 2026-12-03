@@ -1,6 +1,6 @@
 {
   "name": "SaharNoor",
-  "description": "SaharNoor (Har Sahar, Ek Noor) — A serene Islamic companion for Prayer Times, Quran, Tasbih, Duas & Adhkar, Qibla, Hijri Calendar, 99 Names, and Ask SaharNoor AI.",
-  "requestFramePermissions": [],
+  "description": "SaharNoor v2.0 (Har Sahar, Ek Noor) — Flagship Islamic companion by Hanan Talib for Prayer Times, Mushaf Qur'an, Tasbih, Duas, Qibla, Noor Garden, Seerah, Hajj & Umrah, and Ask SaharNoor AI.",
+  "requestFramePermissions": ["geolocation", "microphone", "camera"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

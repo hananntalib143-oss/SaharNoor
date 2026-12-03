@@ -1,8 +1,13 @@
+/*
+ * SaharNoor v2.0 — "Har Sahar, Ek Noor"
+ * Creator & Developer: Hanan
+ * © 2026 Hanan Talib. All rights reserved.
+ */
 package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Brand & Design System Tokens
+// Brand & Design System v2.0 Tokens
 val Midnight = Color(0xFF0A1224)
 val MidnightElevated = Color(0xFF111D36)
 val MidnightCard = Color(0xCC13223D)
@@ -21,6 +26,19 @@ val MutedTextDark = Color(0xFFB4C0D3)
 val MutedTextLight = Color(0xFF52626E)
 val CrimsonSoft = Color(0xFFE06C75)
 val AmberWarm = Color(0xFFF2A950)
+
+// OLED Black Tokens
+val OledBlack = Color(0xFF000000)
+val OledElevated = Color(0xFF0A0D14)
+val OledGlass = Color(0xE60B0F18)
+
+// Sepia Reading Tokens
+val SepiaBg = Color(0xFFF4ECD8)
+val SepiaElevated = Color(0xFFEDE1C5)
+val SepiaCard = Color(0xEBFAF3E3)
+val SepiaText = Color(0xFF2D2216)
+val SepiaMuted = Color(0xFF6B5842)
+val SepiaGold = Color(0xFF9C7221)
 
 // Living Sky Palettes per Prayer Period
 object LivingSkyPalettes {

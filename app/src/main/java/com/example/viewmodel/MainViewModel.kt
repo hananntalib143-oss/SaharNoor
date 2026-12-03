@@ -1,3 +1,8 @@
+/*
+ * SaharNoor v2.0 — "Har Sahar, Ek Noor"
+ * Creator & Developer: Hanan
+ * © 2026 Hanan Talib. All rights reserved.
+ */
 package com.example.viewmodel
 
 import android.annotation.SuppressLint
@@ -9,7 +14,10 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.local.FastingLogEntity
 import com.example.data.local.FavoriteEntity
 import com.example.data.local.IbadahDayEntity
+import com.example.data.local.JamaatTimeEntity
+import com.example.data.local.JournalEntryEntity
 import com.example.data.local.PrayerLogEntity
+import com.example.data.local.SadaqahLogEntity
 import com.example.data.model.AppLang
 import com.example.data.model.AsrSchool
 import com.example.data.model.CalcMethod
@@ -35,7 +43,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -47,6 +54,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.UUID
 
 class MainViewModel(private val container: AppContainer) : ViewModel() {
 
@@ -80,10 +88,19 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     val prayerLogs: StateFlow<List<PrayerLogEntity>> = container.db.prayerLogDao().observeAllLogs()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val jamaatTimes: StateFlow<List<JamaatTimeEntity>> = container.db.prayerLogDao().observeJamaatTimes()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val ibadahDays: StateFlow<List<IbadahDayEntity>> = container.db.ibadahDao().observeAllDays()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val fastingLogs: StateFlow<List<FastingLogEntity>> = container.db.ibadahDao().observeFastingLogs()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val sadaqahLogs: StateFlow<List<SadaqahLogEntity>> = container.db.ibadahDao().observeSadaqahLogs()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val journalEntries: StateFlow<List<JournalEntryEntity>> = container.db.ibadahDao().observeJournalEntries()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val favorites: StateFlow<List<FavoriteEntity>> = container.db.contentDao().observeFavorites()
@@ -93,6 +110,10 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     init {
+        viewModelScope.launch {
+            container.prefs.ensureMigrated()
+        }
+
         viewModelScope.launch {
             while (true) {
                 _nowMillis.value = System.currentTimeMillis()
@@ -178,7 +199,6 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         )
         _tomorrowPrayers.value = tomorrow
 
-        // Build 7-day and 30-day timetable synchronously offline-first & cached
         val week = (0..6).map { offset ->
             val c = (cal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, offset) }
             PrayerCalculator.calculateDay(
@@ -201,6 +221,124 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     fun updatePrefs(transform: (UserPreferences) -> UserPreferences) {
         viewModelScope.launch {
             container.prefs.update(transform)
+        }
+    }
+
+    fun toggleDailyAmal(amalId: String, dateKey: String) {
+        updatePrefs { cur ->
+            val existingSet = if (cur.dailyAmalDateKey == dateKey) {
+                cur.completedAmalIdsCsv.split(",").filter { it.isNotBlank() }.toMutableSet()
+            } else {
+                mutableSetOf()
+            }
+            if (!existingSet.add(amalId)) existingSet.remove(amalId)
+            cur.copy(
+                dailyAmalDateKey = dateKey,
+                completedAmalIdsCsv = existingSet.joinToString(",")
+            )
+        }
+    }
+
+    fun toggleHomeWidgetVisible(widgetId: String) {
+        updatePrefs { cur ->
+            val hidden = cur.hiddenHomeWidgetsCsv.split(",").filter { it.isNotBlank() }.toMutableSet()
+            if (!hidden.add(widgetId)) hidden.remove(widgetId)
+            cur.copy(hiddenHomeWidgetsCsv = hidden.joinToString(","))
+        }
+    }
+
+    fun moveHomeWidget(widgetId: String, delta: Int) {
+        updatePrefs { cur ->
+            val list = cur.homeWidgetOrderCsv.split(",").filter { it.isNotBlank() }.toMutableList()
+            val idx = list.indexOf(widgetId)
+            if (idx >= 0) {
+                val target = (idx + delta).coerceIn(0, list.lastIndex)
+                if (target != idx) {
+                    val item = list.removeAt(idx)
+                    list.add(target, item)
+                }
+            }
+            cur.copy(homeWidgetOrderCsv = list.joinToString(","))
+        }
+    }
+
+    fun upsertJamaatTime(prayer: PrayerName, time24: String, remindMinutesBefore: Int, enabled: Boolean) {
+        viewModelScope.launch {
+            container.db.prayerLogDao().upsertJamaatTime(
+                JamaatTimeEntity(
+                    prayerName = prayer.name,
+                    iqamahTime24 = time24,
+                    remindMinutesBefore = remindMinutesBefore,
+                    enabled = enabled
+                )
+            )
+        }
+    }
+
+    fun addSadaqah(amount: Double, currency: String, category: String, note: String, dateKey: String) {
+        viewModelScope.launch {
+            container.db.ibadahDao().upsertSadaqah(
+                SadaqahLogEntity(
+                    id = UUID.randomUUID().toString(),
+                    dateKey = dateKey,
+                    amount = amount,
+                    currency = currency,
+                    category = category,
+                    note = note.trim()
+                )
+            )
+            updateIbadahDay(dateKey) { it.copy(sadaqahDone = true) }
+        }
+    }
+
+    fun deleteSadaqah(id: String) {
+        viewModelScope.launch {
+            container.db.ibadahDao().deleteSadaqah(id)
+        }
+    }
+
+    fun upsertJournalEntry(
+        id: String?,
+        title: String,
+        body: String,
+        tagsCsv: String,
+        mood: String,
+        dateKey: String
+    ) {
+        viewModelScope.launch {
+            container.db.ibadahDao().upsertJournalEntry(
+                JournalEntryEntity(
+                    id = id ?: UUID.randomUUID().toString(),
+                    dateKey = dateKey,
+                    title = title.trim(),
+                    body = body.trim(),
+                    tagsCsv = tagsCsv,
+                    mood = mood
+                )
+            )
+        }
+    }
+
+    fun deleteJournalEntry(id: String) {
+        viewModelScope.launch {
+            container.db.ibadahDao().deleteJournalEntry(id)
+        }
+    }
+
+    fun recordQuizCompletion(isCorrect: Boolean, dateKey: String) {
+        updatePrefs { cur ->
+            val newStreak = if (isCorrect) {
+                if (cur.lastQuizDateKey == dateKey) cur.quizStreak else cur.quizStreak + 1
+            } else {
+                0
+            }
+            cur.copy(quizStreak = newStreak, lastQuizDateKey = dateKey)
+        }
+    }
+
+    fun clearAiHistory() {
+        viewModelScope.launch {
+            container.db.contentDao().clearAiHistory()
         }
     }
 
@@ -255,7 +393,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                     }
                 } else {
                     _locationBusy.value = false
-                    _locationMessage.value = "GPS signal unavailable in preview; please choose a city manually."
+                    _locationMessage.value = "GPS signal unavailable; please choose a city manually."
                 }
             }
             .addOnFailureListener {
@@ -321,7 +459,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     suspend fun exportBackupJson(): String = withContext(Dispatchers.IO) {
         val p = prefs.value
         val root = JSONObject().apply {
-            put("version", 1)
+            put("version", 2)
             put("userName", p.userName)
             put("cityName", p.cityName)
             put("latitude", p.latitude)
@@ -347,6 +485,30 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                     put(JSONObject().apply {
                         put("category", f.category)
                         put("itemId", f.itemId)
+                    })
+                }
+            })
+            put("sadaqahLogs", JSONArray().apply {
+                sadaqahLogs.value.forEach { s ->
+                    put(JSONObject().apply {
+                        put("id", s.id)
+                        put("dateKey", s.dateKey)
+                        put("amount", s.amount)
+                        put("currency", s.currency)
+                        put("category", s.category)
+                        put("note", s.note)
+                    })
+                }
+            })
+            put("journalEntries", JSONArray().apply {
+                journalEntries.value.forEach { j ->
+                    put(JSONObject().apply {
+                        put("id", j.id)
+                        put("dateKey", j.dateKey)
+                        put("title", j.title)
+                        put("body", j.body)
+                        put("tagsCsv", j.tagsCsv)
+                        put("mood", j.mood)
                     })
                 }
             })
@@ -394,6 +556,38 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                         )
                     }
                 }
+                val sadArr = obj.optJSONArray("sadaqahLogs")
+                if (sadArr != null) {
+                    for (i in 0 until sadArr.length()) {
+                        val s = sadArr.getJSONObject(i)
+                        container.db.ibadahDao().upsertSadaqah(
+                            SadaqahLogEntity(
+                                id = s.optString("id", UUID.randomUUID().toString()),
+                                dateKey = s.getString("dateKey"),
+                                amount = s.optDouble("amount", 0.0),
+                                currency = s.optString("currency", "PKR"),
+                                category = s.optString("category", "General"),
+                                note = s.optString("note", "")
+                            )
+                        )
+                    }
+                }
+                val jourArr = obj.optJSONArray("journalEntries")
+                if (jourArr != null) {
+                    for (i in 0 until jourArr.length()) {
+                        val j = jourArr.getJSONObject(i)
+                        container.db.ibadahDao().upsertJournalEntry(
+                            JournalEntryEntity(
+                                id = j.optString("id", UUID.randomUUID().toString()),
+                                dateKey = j.getString("dateKey"),
+                                title = j.optString("title", ""),
+                                body = j.optString("body", ""),
+                                tagsCsv = j.optString("tagsCsv", ""),
+                                mood = j.optString("mood", "grateful")
+                            )
+                        )
+                    }
+                }
             }.isSuccess
             onDone(ok)
         }
@@ -404,12 +598,19 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             container.db.tasbihDao().clearStates()
             container.db.tasbihDao().clearDaily()
             container.db.tasbihDao().clearCustom()
+            container.db.tasbihDao().clearWirds()
             container.db.prayerLogDao().clearAll()
+            container.db.prayerLogDao().clearJamaat()
             container.db.ibadahDao().clearIbadah()
             container.db.ibadahDao().clearFasting()
+            container.db.ibadahDao().clearSadaqah()
+            container.db.ibadahDao().clearJournal()
             container.db.contentDao().clearFavorites()
             container.db.contentDao().clearAyahNotes()
+            container.db.contentDao().clearHighlights()
             container.db.contentDao().clearHifz()
+            container.db.contentDao().clearHifzCards()
+            container.db.contentDao().clearAiHistory()
             container.prefs.clearAll()
         }
     }

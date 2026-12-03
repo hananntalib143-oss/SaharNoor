@@ -23,13 +23,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -49,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.FastingLogEntity
 import com.example.data.model.AppLang
 import com.example.data.model.UserPreferences
+import androidx.compose.ui.platform.LocalContext
 import com.example.data.staticdata.CalendarEventsData
 import com.example.domain.HijriCalendarUtil
 import com.example.i18n.S
@@ -61,9 +65,31 @@ import com.example.ui.theme.Gold
 import com.example.ui.theme.Ivory
 import com.example.ui.theme.LocalSaharColors
 import com.example.ui.theme.SoftGold
+import com.example.utils.IcsExporter
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+
+private fun estimateNextGregorianCalendar(
+    targetHijriMonth: Int,
+    targetHijriDay: Int,
+    adjustmentDays: Int
+): Calendar {
+    val probe = Calendar.getInstance()
+    for (offset in 0..365) {
+        val h = HijriCalendarUtil.gregorianToHijri(
+            probe.get(Calendar.YEAR),
+            probe.get(Calendar.MONTH) + 1,
+            probe.get(Calendar.DAY_OF_MONTH),
+            adjustmentDays
+        )
+        if (h.month == targetHijriMonth && h.day == targetHijriDay) {
+            return probe
+        }
+        probe.add(Calendar.DAY_OF_YEAR, 1)
+    }
+    return Calendar.getInstance()
+}
 
 @Composable
 fun CalendarScreen(
@@ -74,6 +100,7 @@ fun CalendarScreen(
     onToggleFasting: (String, String) -> Unit,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
     val sahar = LocalSaharColors.current
     val lang = prefs.language
     var hijriPrimary by remember { mutableStateOf(true) }
@@ -319,12 +346,29 @@ fun CalendarScreen(
 
         // Upcoming Islamic Dates
         item {
-            Text(
-                S.t("Key Islamic Dates", "اہم اسلامی ایام", lang),
-                style = MaterialTheme.typography.titleMedium,
-                color = sahar.goldAccent,
-                modifier = Modifier.widthIn(max = 540.dp).fillMaxWidth()
-            )
+            Row(
+                modifier = Modifier.widthIn(max = 540.dp).fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    S.t("Key Islamic Dates", "اہم اسلامی ایام", lang),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = sahar.goldAccent
+                )
+                OutlinedButton(
+                    onClick = {
+                        val batch = CalendarEventsData.events.map { ev ->
+                            ev to estimateNextGregorianCalendar(ev.hijriMonth, ev.hijriDay, prefs.hijriAdjustment)
+                        }
+                        IcsExporter.exportEventsBatchToIcs(context, batch)
+                    }
+                ) {
+                    Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = Gold, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(S.t("Export All (.ics)", "تمام برآمد کریں", lang), fontSize = 12.sp)
+                }
+            }
         }
         items(CalendarEventsData.events) { ev ->
             GlassCard(modifier = Modifier.widthIn(max = 540.dp).fillMaxWidth(), cornerRadius = 18.dp) {
@@ -348,8 +392,16 @@ fun CalendarScreen(
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(if (lang == AppLang.UR) ev.titleUr else ev.titleEn, style = MaterialTheme.typography.titleMedium)
-                        Text(if (lang == AppLang.UR) ev.noteUr else ev.noteEn, style = MaterialTheme.typography.bodyMedium, color = sahar.subtleText)
+                        Text(if (lang == AppLang.UR || lang == AppLang.AR) ev.titleUr else ev.titleEn, style = MaterialTheme.typography.titleMedium)
+                        Text(if (lang == AppLang.UR || lang == AppLang.AR) ev.noteUr else ev.noteEn, style = MaterialTheme.typography.bodyMedium, color = sahar.subtleText)
+                    }
+                    IconButton(
+                        onClick = {
+                            val approx = estimateNextGregorianCalendar(ev.hijriMonth, ev.hijriDay, prefs.hijriAdjustment)
+                            IcsExporter.exportIslamicEventToIcs(context, ev, approx)
+                        }
+                    ) {
+                        Icon(Icons.Default.EventAvailable, contentDescription = "Export ${ev.titleEn} to calendar", tint = sahar.goldAccent)
                     }
                 }
             }

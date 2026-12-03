@@ -1,3 +1,8 @@
+/*
+ * SaharNoor v2.0 — "Har Sahar, Ek Noor"
+ * Creator & Developer: Hanan
+ * © 2026 Hanan Talib. All rights reserved.
+ */
 package com.example.data.local
 
 import android.content.Context
@@ -10,6 +15,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "tasbih_state")
@@ -69,13 +76,13 @@ data class IbadahDayEntity(
 @Entity(tableName = "fasting_logs")
 data class FastingLogEntity(
     @PrimaryKey val dateKey: String,
-    val type: String, // RAMADAN, QAZA, VOLUNTARY
+    val type: String,
     val note: String = ""
 )
 
 @Entity(tableName = "favorites", primaryKeys = ["category", "itemId"])
 data class FavoriteEntity(
-    val category: String, // DUA, HADITH, NAME99, BABY, SURAH
+    val category: String,
     val itemId: String,
     val createdAt: Long = System.currentTimeMillis()
 )
@@ -91,14 +98,14 @@ data class AyahNoteEntity(
 
 @Entity(tableName = "cached_surahs")
 data class CachedSurahEntity(
-    @PrimaryKey val cacheKey: String, // e.g. "1_ur.jalandhry"
+    @PrimaryKey val cacheKey: String,
     val jsonPayload: String,
     val cachedAt: Long = System.currentTimeMillis()
 )
 
 @Entity(tableName = "cached_prayers")
 data class CachedPrayerEntity(
-    @PrimaryKey val cacheKey: String, // e.g. "2026-11-28_24.86_67.00_1_1"
+    @PrimaryKey val cacheKey: String,
     val fajr: Long,
     val sunrise: Long,
     val dhuhr: Long,
@@ -115,6 +122,78 @@ data class HifzProgressEntity(
     @PrimaryKey val surahNumber: Int,
     val memorizedAyahsCsv: String = "",
     val updatedAt: Long = System.currentTimeMillis()
+)
+
+// === V2.0 NEW ENTITIES ===
+
+@Entity(tableName = "wird_routines")
+data class WirdRoutineEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val stepsJson: String,
+    val reminderEnabled: Boolean = false,
+    val completedCount: Int = 0,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "jamaat_times")
+data class JamaatTimeEntity(
+    @PrimaryKey val prayerName: String,
+    val iqamahTime24: String,
+    val remindMinutesBefore: Int = 10,
+    val enabled: Boolean = true
+)
+
+@Entity(tableName = "ayah_highlights", primaryKeys = ["surahNumber", "ayahNumber"])
+data class AyahHighlightEntity(
+    val surahNumber: Int,
+    val ayahNumber: Int,
+    val colorIndex: Int = 0, // 0=Gold, 1=Emerald, 2=Rose, 3=Violet
+    val folderName: String = "My Ayat",
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "hifz_cards")
+data class HifzCardEntity(
+    @PrimaryKey val id: String, // "surah:ayah"
+    val surahNumber: Int,
+    val ayahNumber: Int,
+    val stage: String = "SABAQ", // SABAQ, SABQI, MANZIL
+    val easeFactor: Double = 2.5,
+    val intervalDays: Int = 1,
+    val repetitions: Int = 0,
+    val nextReviewMs: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "sadaqah_logs")
+data class SadaqahLogEntity(
+    @PrimaryKey val id: String,
+    val dateKey: String,
+    val amount: Double,
+    val currency: String,
+    val category: String,
+    val note: String = "",
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "journal_entries")
+data class JournalEntryEntity(
+    @PrimaryKey val id: String,
+    val dateKey: String,
+    val title: String,
+    val body: String,
+    val tagsCsv: String = "",
+    val mood: String = "grateful",
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "ai_chat_history")
+data class AiChatMessageEntity(
+    @PrimaryKey val id: String,
+    val isUser: Boolean,
+    val text: String,
+    val feedback: Int = 0,
+    val createdAt: Long = System.currentTimeMillis()
 )
 
 @Dao
@@ -146,6 +225,15 @@ interface TasbihDao {
     @Query("DELETE FROM custom_zikr WHERE id = :id")
     suspend fun deleteCustomZikr(id: String)
 
+    @Query("SELECT * FROM wird_routines ORDER BY createdAt DESC")
+    fun observeWirds(): Flow<List<WirdRoutineEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertWird(entity: WirdRoutineEntity)
+
+    @Query("DELETE FROM wird_routines WHERE id = :id")
+    suspend fun deleteWird(id: String)
+
     @Query("DELETE FROM tasbih_state")
     suspend fun clearStates()
 
@@ -154,6 +242,9 @@ interface TasbihDao {
 
     @Query("DELETE FROM custom_zikr")
     suspend fun clearCustom()
+
+    @Query("DELETE FROM wird_routines")
+    suspend fun clearWirds()
 }
 
 @Dao
@@ -167,8 +258,17 @@ interface PrayerLogDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertLog(entity: PrayerLogEntity)
 
+    @Query("SELECT * FROM jamaat_times")
+    fun observeJamaatTimes(): Flow<List<JamaatTimeEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertJamaatTime(entity: JamaatTimeEntity)
+
     @Query("DELETE FROM prayer_logs")
     suspend fun clearAll()
+
+    @Query("DELETE FROM jamaat_times")
+    suspend fun clearJamaat()
 }
 
 @Dao
@@ -191,11 +291,35 @@ interface IbadahDao {
     @Query("DELETE FROM fasting_logs WHERE dateKey = :dateKey")
     suspend fun deleteFasting(dateKey: String)
 
+    @Query("SELECT * FROM sadaqah_logs ORDER BY createdAt DESC")
+    fun observeSadaqahLogs(): Flow<List<SadaqahLogEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSadaqah(entity: SadaqahLogEntity)
+
+    @Query("DELETE FROM sadaqah_logs WHERE id = :id")
+    suspend fun deleteSadaqah(id: String)
+
+    @Query("SELECT * FROM journal_entries ORDER BY createdAt DESC")
+    fun observeJournalEntries(): Flow<List<JournalEntryEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertJournalEntry(entity: JournalEntryEntity)
+
+    @Query("DELETE FROM journal_entries WHERE id = :id")
+    suspend fun deleteJournalEntry(id: String)
+
     @Query("DELETE FROM ibadah_days")
     suspend fun clearIbadah()
 
     @Query("DELETE FROM fasting_logs")
     suspend fun clearFasting()
+
+    @Query("DELETE FROM sadaqah_logs")
+    suspend fun clearSadaqah()
+
+    @Query("DELETE FROM journal_entries")
+    suspend fun clearJournal()
 }
 
 @Dao
@@ -215,11 +339,26 @@ interface ContentDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAyahNote(entity: AyahNoteEntity)
 
+    @Query("SELECT * FROM ayah_highlights")
+    fun observeAyahHighlights(): Flow<List<AyahHighlightEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertHighlight(entity: AyahHighlightEntity)
+
+    @Query("DELETE FROM ayah_highlights WHERE surahNumber = :surah AND ayahNumber = :ayah")
+    suspend fun deleteHighlight(surah: Int, ayah: Int)
+
+    @Query("SELECT * FROM cached_surahs")
+    fun observeCachedSurahs(): Flow<List<CachedSurahEntity>>
+
     @Query("SELECT * FROM cached_surahs WHERE cacheKey = :key")
     suspend fun getCachedSurah(key: String): CachedSurahEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun cacheSurah(entity: CachedSurahEntity)
+
+    @Query("DELETE FROM cached_surahs WHERE cacheKey = :key")
+    suspend fun deleteCachedSurah(key: String)
 
     @Query("SELECT * FROM cached_prayers WHERE cacheKey = :key")
     suspend fun getCachedPrayer(key: String): CachedPrayerEntity?
@@ -233,14 +372,35 @@ interface ContentDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertHifz(entity: HifzProgressEntity)
 
+    @Query("SELECT * FROM hifz_cards ORDER BY nextReviewMs ASC")
+    fun observeHifzCards(): Flow<List<HifzCardEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertHifzCard(entity: HifzCardEntity)
+
+    @Query("SELECT * FROM ai_chat_history ORDER BY createdAt ASC")
+    fun observeAiHistory(): Flow<List<AiChatMessageEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAiMessage(entity: AiChatMessageEntity)
+
+    @Query("DELETE FROM ai_chat_history")
+    suspend fun clearAiHistory()
+
     @Query("DELETE FROM favorites")
     suspend fun clearFavorites()
 
     @Query("DELETE FROM ayah_notes")
     suspend fun clearAyahNotes()
 
+    @Query("DELETE FROM ayah_highlights")
+    suspend fun clearHighlights()
+
     @Query("DELETE FROM hifz_progress")
     suspend fun clearHifz()
+
+    @Query("DELETE FROM hifz_cards")
+    suspend fun clearHifzCards()
 }
 
 @Database(
@@ -255,9 +415,16 @@ interface ContentDao {
         AyahNoteEntity::class,
         CachedSurahEntity::class,
         CachedPrayerEntity::class,
-        HifzProgressEntity::class
+        HifzProgressEntity::class,
+        WirdRoutineEntity::class,
+        JamaatTimeEntity::class,
+        AyahHighlightEntity::class,
+        HifzCardEntity::class,
+        SadaqahLogEntity::class,
+        JournalEntryEntity::class,
+        AiChatMessageEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class SaharNoorDatabase : RoomDatabase() {
@@ -270,13 +437,112 @@ abstract class SaharNoorDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: SaharNoorDatabase? = null
 
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `wird_routines` (
+                        `id` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `stepsJson` TEXT NOT NULL,
+                        `reminderEnabled` INTEGER NOT NULL,
+                        `completedCount` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `jamaat_times` (
+                        `prayerName` TEXT NOT NULL,
+                        `iqamahTime24` TEXT NOT NULL,
+                        `remindMinutesBefore` INTEGER NOT NULL,
+                        `enabled` INTEGER NOT NULL,
+                        PRIMARY KEY(`prayerName`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `ayah_highlights` (
+                        `surahNumber` INTEGER NOT NULL,
+                        `ayahNumber` INTEGER NOT NULL,
+                        `colorIndex` INTEGER NOT NULL,
+                        `folderName` TEXT NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`surahNumber`, `ayahNumber`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `hifz_cards` (
+                        `id` TEXT NOT NULL,
+                        `surahNumber` INTEGER NOT NULL,
+                        `ayahNumber` INTEGER NOT NULL,
+                        `stage` TEXT NOT NULL,
+                        `easeFactor` REAL NOT NULL,
+                        `intervalDays` INTEGER NOT NULL,
+                        `repetitions` INTEGER NOT NULL,
+                        `nextReviewMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `sadaqah_logs` (
+                        `id` TEXT NOT NULL,
+                        `dateKey` TEXT NOT NULL,
+                        `amount` REAL NOT NULL,
+                        `currency` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `note` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `journal_entries` (
+                        `id` TEXT NOT NULL,
+                        `dateKey` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `body` TEXT NOT NULL,
+                        `tagsCsv` TEXT NOT NULL,
+                        `mood` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `ai_chat_history` (
+                        `id` TEXT NOT NULL,
+                        `isUser` INTEGER NOT NULL,
+                        `text` TEXT NOT NULL,
+                        `feedback` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): SaharNoorDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     SaharNoorDatabase::class.java,
                     "saharnoor_db"
-                ).build().also { INSTANCE = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }
