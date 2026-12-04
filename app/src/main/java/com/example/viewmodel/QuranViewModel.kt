@@ -289,10 +289,13 @@ class QuranViewModel(private val container: AppContainer) : ViewModel() {
                     level = level
                 )
                 _aiExplainState.value = AiExplainState.Success(key, text)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
+                android.util.Log.e("QuranViewModel", "Explain Ayah failed for $key", e)
                 _aiExplainState.value = AiExplainState.Error(
                     key,
-                    e.localizedMessage ?: "Failed to explain verse."
+                    e.message ?: e.localizedMessage ?: "Failed to explain verse."
                 )
             }
         }

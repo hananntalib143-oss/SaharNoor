@@ -437,14 +437,14 @@ fun AskAiScreen(
                             }
                         } else {
                             items(messages, key = { it.id }) { msg ->
-                                val parsedAction = remember(msg.text) {
-                                    if (!msg.isUser && !msg.isStreaming) parseActionProposal(msg.text) else null
+                                val parsedAction = remember(msg.text, msg.isError) {
+                                    if (!msg.isUser && !msg.isStreaming && !msg.isError) parseActionProposal(msg.text) else null
                                 }
                                 val displayText = remember(msg.text) {
                                     msg.text.replace(ACTION_TAG_REGEX, "").trim()
                                 }
-                                val citations = remember(displayText, msg.isUser, msg.isStreaming) {
-                                    if (!msg.isUser && !msg.isStreaming) {
+                                val citations = remember(displayText, msg.isUser, msg.isStreaming, msg.isError) {
+                                    if (!msg.isUser && !msg.isStreaming && !msg.isError) {
                                         CITATION_REGEX.findAll(displayText)
                                             .mapNotNull { m ->
                                                 val surah = m.groupValues[1].toIntOrNull()
@@ -575,7 +575,7 @@ fun AskAiScreen(
                                                 }
 
                                                 // Assistant Footer Actions: Speak, Copy, Thumbs Up/Down
-                                                if (!msg.isUser && !msg.isStreaming && displayText.isNotBlank()) {
+                                                if (!msg.isUser && !msg.isStreaming && !msg.isError && displayText.isNotBlank()) {
                                                     Row(
                                                         modifier = Modifier.fillMaxWidth(),
                                                         horizontalArrangement = Arrangement.End,

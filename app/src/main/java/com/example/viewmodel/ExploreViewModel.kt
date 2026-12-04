@@ -139,6 +139,10 @@ class ExploreViewModel(private val container: AppContainer) : ViewModel() {
         val q = question.trim()
         if (q.isEmpty() || _isAiStreaming.value) return
 
+        val priorHistory = messages.value
+            .filter { !it.isError && !it.isStreaming && it.text.isNotBlank() }
+            .map { it.isUser to it.text.replace(Regex("""\[\[ACTION:[^\]]+]]"""), "").trim() }
+
         val now = System.currentTimeMillis()
         val userEntity = AiChatMessageEntity(
             id = UUID.randomUUID().toString(),
@@ -151,44 +155,58 @@ class ExploreViewModel(private val container: AppContainer) : ViewModel() {
         _isAiStreaming.value = true
 
         viewModelScope.launch {
-            container.db.contentDao().upsertAiMessage(userEntity)
-            var finalAccumulated = ""
-            var hadError = false
-            container.aiRepository.streamAskSaharNoor(q, language, level)
-                .catch { e ->
-                    if (e is CancellationException) throw e
-                    hadError = true
-                    _streamingMsg.value = ChatMessage(
-                        id = botId,
-                        isUser = false,
-                        text = e.localizedMessage ?: "Request failed.",
-                        isStreaming = false,
-                        isError = true
-                    )
-                    _isAiStreaming.value = false
-                }
-                .collect { accumulated ->
-                    finalAccumulated = accumulated
-                    _streamingMsg.value = ChatMessage(
-                        id = botId,
-                        isUser = false,
-                        text = accumulated,
-                        isStreaming = true
-                    )
-                }
+            try {
+                container.db.contentDao().upsertAiMessage(userEntity)
+                var finalAccumulated = ""
+                var hadError = false
+                container.aiRepository.streamAskSaharNoor(q, language, level, priorHistory)
+                    .catch { e ->
+                        if (e is CancellationException) throw e
+                        hadError = true
+                        Log.e("ExploreViewModel", "Ask SaharNoor stream error", e)
+                        _streamingMsg.value = ChatMessage(
+                            id = botId,
+                            isUser = false,
+                            text = e.message ?: e.localizedMessage ?: "Request failed.",
+                            isStreaming = false,
+                            isError = true
+                        )
+                    }
+                    .collect { accumulated ->
+                        finalAccumulated = accumulated
+                        _streamingMsg.value = ChatMessage(
+                            id = botId,
+                            isUser = false,
+                            text = accumulated,
+                            isStreaming = true
+                        )
+                    }
 
-            if (!hadError && finalAccumulated.isNotBlank()) {
-                container.db.contentDao().upsertAiMessage(
-                    AiChatMessageEntity(
-                        id = botId,
-                        isUser = false,
-                        text = finalAccumulated,
-                        createdAt = System.currentTimeMillis()
+                if (!hadError && finalAccumulated.isNotBlank()) {
+                    container.db.contentDao().upsertAiMessage(
+                        AiChatMessageEntity(
+                            id = botId,
+                            isUser = false,
+                            text = finalAccumulated,
+                            createdAt = System.currentTimeMillis()
+                        )
                     )
+                    _streamingMsg.value = null
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("ExploreViewModel", "Ask SaharNoor unexpected error", e)
+                _streamingMsg.value = ChatMessage(
+                    id = botId,
+                    isUser = false,
+                    text = e.message ?: e.localizedMessage ?: "Request failed.",
+                    isStreaming = false,
+                    isError = true
                 )
-                _streamingMsg.value = null
+            } finally {
+                _isAiStreaming.value = false
             }
-            _isAiStreaming.value = false
         }
     }
 
